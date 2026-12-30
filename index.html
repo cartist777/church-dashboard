@@ -605,15 +605,20 @@
         `;
       }).join('');
 
-      // 5. 반별 현황 (학년+반)
+      // 5. 반별 현황 (실제 데이터에 있는 학년+반 자동 추출 · 미배정 제외)
       const gradeMembers = selectedGrade === '4학년' || selectedGrade === '5학년' || selectedGrade === '6학년'
         ? members.filter(m => m.type === '학생' && m.grade === selectedGrade)
         : selectedGrade === '교사' ? teachers : members;
 
-      const classItems = selectedGrade === '교사' ? [] :
-        selectedGrade === '전체'
-          ? ['4학년 1반', '4학년 2반', '5학년 1반', '5학년 2반', '6학년 1반', '6학년 2반']
-          : [`${selectedGrade} 1반`, `${selectedGrade} 2반`];
+      const classItems = selectedGrade === '교사'
+        ? []
+        : Array.from(
+            new Set(
+              gradeMembers
+                .filter(m => m.type === '학생' && m.grade && m.className && m.className !== '미배정')
+                .map(m => `${m.grade} ${m.className}`)
+            )
+          ).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
 
       const classSection = document.getElementById('classSection');
       if (classItems.length === 0) {
