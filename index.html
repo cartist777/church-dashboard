@@ -106,8 +106,38 @@
     }
     .rate-badge.high { background: var(--green-bg); color: var(--green-text); }
 
-    /* 일정 선택 칩 */
+    /* 일정 선택 (연도 + 일정 드롭다운) */
     .section-label { font-size: 13px; font-weight: 700; color: #334155; margin-bottom: 10px; }
+    .schedule-select-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .select-box {
+      border: 1px solid var(--border);
+      background: #F8FAFC;
+      color: var(--text-primary);
+      padding: 9px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      outline: none;
+    }
+    .select-box:focus {
+      border-color: var(--brand);
+      background: #fff;
+    }
+    .select-year {
+      min-width: 110px;
+    }
+    .select-schedule {
+      flex: 1;
+      min-width: 210px;
+    }
+
+    /* 가로 스크롤 필터 칩 */
     .chip-row {
       display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px;
     }
@@ -138,6 +168,17 @@
     }
     .stat-label { font-size: 12px; font-weight: 700; color: var(--text-secondary); }
     .stat-value { font-size: 20px; font-weight: 800; margin-top: 6px; }
+    .stat-sub {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border);
+    }
+    .stat-sub strong {
+      color: var(--brand);
+    }
     .text-brand { color: var(--brand); }
     .text-teal { color: var(--teal); }
     .text-indigo { color: var(--indigo); }
@@ -251,10 +292,13 @@
       </div>
     </section>
 
-    <!-- 일정 선택 -->
+    <!-- 일정 선택 (연도 + 일정 드롭다운) -->
     <section class="card">
       <div class="section-label">일정 선택 (출석 / 헌금 DB)</div>
-      <div id="scheduleChips" class="chip-row"></div>
+      <div class="schedule-select-row">
+        <select id="scheduleYearSelect" class="select-box select-year" onchange="onYearChange(this.value)"></select>
+        <select id="scheduleSelect" class="select-box select-schedule" onchange="selectSchedule(this.value)"></select>
+      </div>
     </section>
 
     <!-- 4개 요약 카드 -->
@@ -272,8 +316,9 @@
         <div id="statTeacher" class="stat-value text-indigo">0 / 0명</div>
       </div>
       <div class="card">
-        <div class="stat-label">헌금 (헌금 DB)</div>
+        <div class="stat-label">헌금 (당일)</div>
         <div id="statOffering" class="stat-value text-amber">0원</div>
+        <div id="statOfferingYear" class="stat-sub">연도 누계: <strong>0원</strong></div>
       </div>
     </section>
 
@@ -333,6 +378,7 @@
   <script>
     const nowInit = new Date();
     let liveData = { members: [], attendance: [], offerings: [] };
+    let selectedScheduleYear = String(nowInit.getFullYear());
     let selectedSchedule = '';
     let selectedYear = nowInit.getFullYear();
     let selectedMonth = nowInit.getMonth() + 1;
@@ -343,6 +389,11 @@
 
     function formatWon(amount) {
       return Number(amount || 0).toLocaleString('ko-KR') + '원';
+    }
+
+    function extractYear(text) {
+      const m = String(text || '').match(/^(\d{4})/);
+      return m ? m[1] : String(nowInit.getFullYear());
     }
 
     function getSundaysInMonth(year, month1Based) {
@@ -367,7 +418,32 @@
       renderDashboard();
     }
 
-    function selectSchedule(s) { selectedSchedule = s; renderDashboard(); }
+    function onYearChange(yearStr) {
+      selectedScheduleYear = yearStr;
+      selectedYear = Number(yearStr);
+
+      const schedules = getAvailableSchedules().filter(s => extractYear(s) === yearStr);
+      selectedSchedule = schedules[0] || '';
+
+      // 선택한 일정의 월로 월별 주차 달력도 자동 이동
+      const m = selectedSchedule.match(/^\d{4}-(\d{2})/);
+      if (m) selectedMonth = Number(m[1]);
+
+      renderDashboard();
+    }
+
+    function selectSchedule(s) {
+      selectedSchedule = s;
+      const y = extractYear(s);
+      if (y) {
+        selectedScheduleYear = y;
+        selectedYear = Number(y);
+      }
+      const m = String(s || '').match(/^\d{4}-(\d{2})/);
+      if (m) selectedMonth = Number(m[1]);
+      renderDashboard();
+    }
+
     function selectGrade(g) { selectedGrade = g; selectedClass = '전체'; renderDashboard(); }
     function selectClass(c) { selectedClass = selectedClass === c ? '전체' : c; renderDashboard(); }
     function selectStatus(st) { selectedStatus = st; renderDashboard(); }
@@ -391,8 +467,15 @@
         };
 
         const schedules = getAvailableSchedules();
-        if (!selectedSchedule || !schedules.includes(selectedSchedule)) {
-          selectedSchedule = schedules[0] || '';
+        const years = getAvailableYears(schedules);
+
+        if (!selectedScheduleYear || (years.length > 0 && !years.includes(selectedScheduleYear))) {
+          selectedScheduleYear = years[0] || String(nowInit.getFullYear());
+        }
+
+        const yearSchedules = schedules.filter(s => extractYear(s) === selectedScheduleYear);
+        if (!selectedSchedule || !yearSchedules.includes(selectedSchedule)) {
+          selectedSchedule = yearSchedules[0] || schedules[0] || '';
         }
 
         const now = new Date();
@@ -413,20 +496,36 @@
       return Array.from(set).sort().reverse();
     }
 
+    function getAvailableYears(schedules) {
+      const yearSet = new Set();
+      schedules.forEach(s => yearSet.add(extractYear(s)));
+      liveData.offerings.forEach(o => {
+        if (o.date || o.scheduleName) yearSet.add(extractYear(o.date || o.scheduleName));
+      });
+      return Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+    }
+
     function renderDashboard() {
       const { members, attendance, offerings } = liveData;
       const schedules = getAvailableSchedules();
+      const years = getAvailableYears(schedules);
 
-      // 1. 일정 칩
+      // 1. 연도 / 일정 드롭다운 갱신
+      const yearSelect = document.getElementById('scheduleYearSelect');
+      yearSelect.innerHTML = years.length
+        ? years.map(y => `<option value="${y}" ${y === selectedScheduleYear ? 'selected' : ''}>${y}년</option>`).join('')
+        : `<option value="${selectedScheduleYear}">${selectedScheduleYear}년</option>`;
+
+      const yearSchedules = schedules.filter(s => extractYear(s) === selectedScheduleYear);
+      const scheduleSelect = document.getElementById('scheduleSelect');
+      scheduleSelect.innerHTML = yearSchedules.length
+        ? yearSchedules.map(s => `<option value="${s.replace(/"/g, '&quot;')}" ${s === selectedSchedule ? 'selected' : ''}>${s}</option>`).join('')
+        : '<option value="">저장된 일정이 없습니다.</option>';
+
       document.getElementById('selectedScheduleLabel').textContent =
         `선택 일정: ${selectedSchedule || '일정 없음'}`;
-      document.getElementById('scheduleChips').innerHTML = schedules.length
-        ? schedules.slice(0, 10).map(s =>
-            `<button class="chip ${s === selectedSchedule ? 'active' : ''}" onclick="selectSchedule('${s.replace(/'/g, "\\'")}')">${s}</button>`
-          ).join('')
-        : '<span style="font-size:12px;color:#64748B;">저장된 일정이 없습니다.</span>';
 
-      // 2. 선택 일정 출석자 & 헌금 집계
+      // 2. 선택 일정 출석자 & 헌금(당일 + 연도별 누계) 집계
       const attendedNames = new Set(
         attendance.filter(a => a.scheduleName === selectedSchedule).map(a => a.name)
       );
@@ -446,10 +545,16 @@
         .filter(o => o.scheduleName === selectedSchedule)
         .reduce((sum, o) => sum + Number(o.amount || 0), 0);
 
+      const yearlyOfferingSum = offerings
+        .filter(o => extractYear(o.date || o.scheduleName) === selectedScheduleYear)
+        .reduce((sum, o) => sum + Number(o.amount || 0), 0);
+
       document.getElementById('statTotal').textContent = `${totalAttended} / ${totalCount}명`;
       document.getElementById('statStudent').textContent = `${studentAttended} / ${students.length}명`;
       document.getElementById('statTeacher').textContent = `${teacherAttended} / ${teachers.length}명`;
       document.getElementById('statOffering').textContent = formatWon(offeringSum);
+      document.getElementById('statOfferingYear').innerHTML =
+        `${selectedScheduleYear}년 누계: <strong>${formatWon(yearlyOfferingSum)}</strong>`;
 
       const rateBadge = document.getElementById('rateBadge');
       rateBadge.textContent = `출석률 ${rate}%`;
