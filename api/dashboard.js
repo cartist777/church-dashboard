@@ -7,6 +7,7 @@ export default async function handler(req, res) {
 
   const NOTION_API_KEY = process.env.NOTION_API_KEY;
   const PEOPLE_DB_ID = '4414c123-f4ed-8030-a78c-eef70f469a04';
+  const CLASS_ASSIGN_DB_ID = '4464c123-f4ed-8065-80af-dfe04c34e9be'; // 연도별 반 배정 DB
   const ATTENDANCE_DB_ID = '4414c123-f4ed-8042-905c-d7a1a0c1e892';
   const OFFERING_DB_ID = '4434c123-f4ed-802f-b161-e5739563da31';
 
@@ -48,25 +49,56 @@ export default async function handler(req, res) {
   }
 
   try {
-    const [peoplePages, attendancePages, offeringPages] = await Promise.all([
+    const currentYear = new Date().getFullYear();
+
+    const [peoplePages, classAssignPages, attendancePages, offeringPages] = await Promise.all([
       queryNotionDb(PEOPLE_DB_ID),
+      queryNotionDb(CLASS_ASSIGN_DB_ID),
       queryNotionDb(ATTENDANCE_DB_ID),
       queryNotionDb(OFFERING_DB_ID),
     ]);
 
-    // 1. 인원 명단 가공 ('상태'와 '학년' 수식 결과 읽기, '졸업' 제외)
+    // 1. 올해 연도별 반 배정 맵 생성 (이름 -> { grade, className, memo })
+    const assignMap = {};
+    classAssignPages.forEach((page) => {
+      const p = page.properties || {};
+      const name = p['이름']?.title?.[0]?.plain_text || '';
+      const year = p['연도']?.number ?? 0;
+      const grade = p['학년']?.select?.name || '';
+      const className = p['반']?.select?.name || '';
+      const memo = p['비고']?.rich_text?.[0]?.plain_text || '';
+
+      if (name && year === currentYear) {
+        assignMap[name] = { grade, className, memo };
+      }
+    });
+
+    // 2. 인원 명단 가공 ('상태'와 '학년' 수식 + 연도별 반 배정 DB 결합)
     const members = peoplePages.map((page) => {
       const p = page.properties || {};
+      const name = p['이름']?.title?.[0]?.plain_text || '';
+      const type = p['구분']?.select?.name || '학생';
       const status = p['상태']?.formula?.string || '재학';
-      const grade = p['학년']?.formula?.string || '';
+      const formulaGrade = p['학년']?.formula?.string || '';
+      const fallbackClass = p['반']?.select?.name || '미배정';
       const entryYear = p['입학년도']?.number ?? 0;
+
+      const assign = assignMap[name];
+      // 학생: 인원 명단 DB의 수식 학년 + 연도별 반 배정 DB의 반
+      // 교사: 연도별 반 배정 DB의 담당 학년(Select) + 담당 반
+      const grade = type === '교사'
+        ? (assign?.grade || '')
+        : formulaGrade;
+      const className = (assign?.className && assign.className.length > 0)
+        ? assign.className
+        : fallbackClass;
 
       return {
         id: page.id,
-        name: p['이름']?.title?.[0]?.plain_text || '',
-        type: p['구분']?.select?.name || '학생',
+        name,
+        type,
         grade,
-        className: p['반']?.select?.name || '미배정',
+        className,
         gender: p['성별']?.select?.name || '',
         role: p['직분']?.rich_text?.[0]?.plain_text || '',
         memo: p['비고']?.rich_text?.[0]?.plain_text || '',
@@ -75,7 +107,7 @@ export default async function handler(req, res) {
       };
     }).filter((m) => m.name && !m.status.includes('졸업'));
 
-    // 2. 출석 기록 가공
+    // 3. 출석 기록 가공
     const attendance = attendancePages.map((page) => {
       const p = page.properties || {};
       return {
@@ -86,7 +118,7 @@ export default async function handler(req, res) {
       };
     }).filter((a) => a.name && (a.status === '출석' || !a.status));
 
-    // 3. 헌금 내역 가공
+    // 4. 헌금 내역 가공
     const offerings = offeringPages.map((page) => {
       const p = page.properties || {};
       return {
