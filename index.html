@@ -118,6 +118,17 @@
     }
     .chip.active { background: var(--brand-light); border-color: var(--brand); color: var(--brand-dark); font-weight: 800; }
 
+    /* 명단 필터 + 우측 출석자 수 행 */
+    .member-filter-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .attended-count-badge {
+      background: var(--brand-light); color: var(--brand);
+      padding: 6px 10px; border-radius: 12px;
+      font-size: 12px; font-weight: 800; white-space: nowrap;
+    }
+
     /* 4개 요약 카드 */
     .summary-grid {
       display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
@@ -311,18 +322,24 @@
     <!-- 명단 -->
     <div>
       <div id="memberCountLabel" class="section-label">명단 (0명)</div>
+      <div class="member-filter-bar">
+        <div id="memberTypeChips" class="chip-row" style="padding-bottom:0;"></div>
+        <div id="filteredAttendedBadge" class="attended-count-badge">출석 0명</div>
+      </div>
       <div id="memberList" class="member-list"></div>
     </div>
   </main>
 
   <script>
+    const nowInit = new Date();
     let liveData = { members: [], attendance: [], offerings: [] };
     let selectedSchedule = '';
-    let selectedYear = 2026;
-    let selectedMonth = 12;
+    let selectedYear = nowInit.getFullYear();
+    let selectedMonth = nowInit.getMonth() + 1;
     let selectedGrade = '전체';
     let selectedClass = '전체';
     let selectedStatus = '전체';
+    let selectedMemberType = '전체'; // 전체 / 학생 / 교사
 
     function formatWon(amount) {
       return Number(amount || 0).toLocaleString('ko-KR') + '원';
@@ -354,6 +371,7 @@
     function selectGrade(g) { selectedGrade = g; selectedClass = '전체'; renderDashboard(); }
     function selectClass(c) { selectedClass = selectedClass === c ? '전체' : c; renderDashboard(); }
     function selectStatus(st) { selectedStatus = st; renderDashboard(); }
+    function selectMemberType(t) { selectedMemberType = t; renderDashboard(); }
 
     async function loadLiveNotionData() {
       const pill = document.getElementById('statusPill');
@@ -517,9 +535,15 @@
         `<button class="chip ${selectedStatus === st ? 'active' : ''}" onclick="selectStatus('${st}')">${st}</button>`
       ).join('');
 
-      // 7. 명단 필터링 및 렌더링
+      // 7. 명단 구분 필터 탭 (전체 / 학생 / 교사)
+      document.getElementById('memberTypeChips').innerHTML = ['전체', '학생', '교사'].map(t =>
+        `<button class="chip ${selectedMemberType === t ? 'active' : ''}" onclick="selectMemberType('${t}')">${t}</button>`
+      ).join('');
+
+      // 8. 명단 필터링 및 정렬 (학생 필터 시 6학년 -> 5학년 -> 4학년 순)
       const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
-      const filtered = gradeMembers.filter(m => {
+      const filteredBase = gradeMembers.filter(m => {
+        const okType = selectedMemberType === '전체' || m.type === selectedMemberType;
         const gc = (m.type === '학생' && m.grade && m.className && m.className !== '미배정')
           ? `${m.grade} ${m.className}` : m.className;
         const okClass = selectedClass === '전체' || gc === selectedClass;
@@ -530,10 +554,23 @@
           m.grade.toLowerCase().includes(q) ||
           m.role.toLowerCase().includes(q) ||
           m.memo.toLowerCase().includes(q);
-        return okClass && okStatus && okQuery;
-      }).sort((a, b) => (isAttended(b) ? 1 : 0) - (isAttended(a) ? 1 : 0) || a.name.localeCompare(b.name, 'ko'));
+        return okType && okClass && okStatus && okQuery;
+      });
 
+      const gradeOrder = { '6학년': 0, '5학년': 1, '4학년': 2 };
+      const filtered = filteredBase.sort((a, b) => {
+        if (selectedMemberType === '학생') {
+          const ga = gradeOrder[a.grade] ?? 99;
+          const gb = gradeOrder[b.grade] ?? 99;
+          if (ga !== gb) return ga - gb;
+        }
+        return (isAttended(b) ? 1 : 0) - (isAttended(a) ? 1 : 0) || a.name.localeCompare(b.name, 'ko');
+      });
+
+      const filteredAttendedCount = filtered.filter(isAttended).length;
       document.getElementById('memberCountLabel').textContent = `명단 (${filtered.length}명)`;
+      document.getElementById('filteredAttendedBadge').textContent = `출석 ${filteredAttendedCount}명`;
+
       document.getElementById('memberList').innerHTML = filtered.length
         ? filtered.map(m => {
             const att = isAttended(m);
