@@ -41,20 +41,26 @@ export default async function handler(req, res) {
       queryNotionDb(OFFERING_DB_ID),
     ]);
 
-    // 1. 인원 명단 가공
+    // 1. 인원 명단 가공 ('상태'와 '학년' 수식 결과 읽기, '졸업' 제외)
     const members = peoplePages.map((page) => {
       const p = page.properties || {};
+      const status = p['상태']?.formula?.string || '재학';
+      const grade = p['학년']?.formula?.string || '';
+      const entryYear = p['입학년도']?.number ?? 0;
+
       return {
         id: page.id,
         name: p['이름']?.title?.[0]?.plain_text || '',
         type: p['구분']?.select?.name || '학생',
-        grade: p['학년']?.select?.name || '',
+        grade,
         className: p['반']?.select?.name || '미배정',
         gender: p['성별']?.select?.name || '',
         role: p['직분']?.rich_text?.[0]?.plain_text || '',
         memo: p['비고']?.rich_text?.[0]?.plain_text || '',
+        status,
+        entryYear,
       };
-    }).filter((m) => m.name);
+    }).filter((m) => m.name && !m.status.includes('졸업'));
 
     // 2. 출석 기록 가공
     const attendance = attendancePages.map((page) => {
