@@ -49,7 +49,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const currentYear = new Date().getFullYear();
+    const currentYear = String(new Date().getFullYear());
 
     const [peoplePages, classAssignPages, attendancePages, offeringPages] = await Promise.all([
       queryNotionDb(PEOPLE_DB_ID),
@@ -58,22 +58,26 @@ export default async function handler(req, res) {
       queryNotionDb(OFFERING_DB_ID),
     ]);
 
-    // 1. 올해 연도별 반 배정 맵 생성 (이름 -> { grade, className, memo })
-    const assignMap = {};
+    // 1. 전체 연도별 반 배정 맵 생성 (연도 -> 이름 -> { grade, className, memo })
+    const classAssignByYear = {};
     classAssignPages.forEach((page) => {
       const p = page.properties || {};
       const name = p['이름']?.title?.[0]?.plain_text || '';
-      const year = p['연도']?.number ?? 0;
+      const year = String(p['연도']?.number ?? '');
       const grade = p['학년']?.select?.name || '';
       const className = p['반']?.select?.name || '';
       const memo = p['비고']?.rich_text?.[0]?.plain_text || '';
 
-      if (name && year === currentYear) {
-        assignMap[name] = { grade, className, memo };
+      if (name && year) {
+        if (!classAssignByYear[year]) classAssignByYear[year] = {};
+        classAssignByYear[year][name] = { grade, className, memo };
       }
     });
 
-    // 2. 인원 명단 가공 ('상태'와 '학년' 수식 + 연도별 반 배정 DB 결합)
+    // 올해 기본값 매핑용
+    const currentYearAssignMap = classAssignByYear[currentYear] || {};
+
+    // 2. 인원 명단 가공 ('상태'와 '학년' 수식 + 올해 반 배정 기본 결합)
     const members = peoplePages.map((page) => {
       const p = page.properties || {};
       const name = p['이름']?.title?.[0]?.plain_text || '';
@@ -83,12 +87,10 @@ export default async function handler(req, res) {
       const fallbackClass = p['반']?.select?.name || '미배정';
       const entryYear = p['입학년도']?.number ?? 0;
 
-      const assign = assignMap[name];
-      // 학생: 인원 명단 DB의 수식 학년 + 연도별 반 배정 DB의 반
-      // 교사: 연도별 반 배정 DB의 담당 학년(Select) + 담당 반
+      const assign = currentYearAssignMap[name];
       const grade = type === '교사'
         ? (assign?.grade || '')
-        : formulaGrade;
+        : (formulaGrade || assign?.grade || '');
       const className = (assign?.className && assign.className.length > 0)
         ? assign.className
         : fallbackClass;
@@ -129,7 +131,7 @@ export default async function handler(req, res) {
       };
     }).filter((o) => o.scheduleName);
 
-    return res.status(200).json({ members, attendance, offerings });
+    return res.status(200).json({ members, attendance, offerings, classAssignByYear });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
