@@ -20,18 +20,31 @@ export default async function handler(req, res) {
     'Content-Type': 'application/json',
   };
 
+  // next_cursor 페이지네이션: 100행이 넘어도 끝까지 모두 조회
   async function queryNotionDb(dbId) {
-    const response = await fetch(`https://api.notion.com/v1/databases/${dbId}/query`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ page_size: 100 }),
-    });
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`DB 조회 실패 (${response.status}): ${errText}`);
+    let results = [];
+    let cursor = undefined;
+
+    while (true) {
+      const body = { page_size: 100 };
+      if (cursor) body.start_cursor = cursor;
+
+      const response = await fetch(`https://api.notion.com/v1/databases/${dbId}/query`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`DB 조회 실패 (${response.status}): ${errText}`);
+      }
+      const data = await response.json();
+      results = results.concat(data.results || []);
+
+      if (!data.has_more || !data.next_cursor) break;
+      cursor = data.next_cursor;
     }
-    const data = await response.json();
-    return data.results || [];
+    return results;
   }
 
   try {
