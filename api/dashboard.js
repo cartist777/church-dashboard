@@ -21,7 +21,6 @@ export default async function handler(req, res) {
     'Content-Type': 'application/json',
   };
 
-  // next_cursor 페이지네이션: 100행이 넘어도 끝까지 모두 조회
   async function queryNotionDb(dbId) {
     let results = [];
     let cursor = undefined;
@@ -74,10 +73,9 @@ export default async function handler(req, res) {
       }
     });
 
-    // 올해 기본값 매핑용
     const currentYearAssignMap = classAssignByYear[currentYear] || {};
 
-    // 2. 인원 명단 가공 ('상태'와 '학년' 수식 + 올해 반 배정 기본 결합)
+    // 2. 인원 명단 가공 (졸업생도 모두 내려주어 과거 연도 조회 시 표시 가능하도록 변경)
     const members = peoplePages.map((page) => {
       const p = page.properties || {};
       const name = p['이름']?.title?.[0]?.plain_text || '';
@@ -107,7 +105,7 @@ export default async function handler(req, res) {
         status,
         entryYear,
       };
-    }).filter((m) => m.name && !m.status.includes('졸업'));
+    }).filter((m) => m.name);
 
     // 3. 출석 기록 가공
     const attendance = attendancePages.map((page) => {
