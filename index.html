@@ -512,18 +512,27 @@
       const schedules = getAvailableSchedules();
       const years = getAvailableYears(schedules);
 
-      // ★ 선택한 일정의 연도에 맞는 반 배정 DB 데이터로 학년/반/비고 동적 매핑
+      // ★ 선택한 일정의 연도에 맞는 반 배정 DB 데이터로 학년/반/비고 동적 매핑 (과거 연도는 졸업생 포함)
       const yearAssignMap = classAssignByYear[selectedScheduleYear] || {};
-      const members = liveData.members.map(m => {
-        const assign = yearAssignMap[m.name];
-        if (!assign) return m;
-        return {
-          ...m,
-          grade: assign.grade || m.grade,
-          className: assign.className || m.className,
-          memo: assign.memo || m.memo
-        };
-      });
+      const currentYearStr = String(new Date().getFullYear());
+
+      const members = liveData.members
+        .filter(m => {
+          const isGraduated = String(m.status || '').includes('졸업');
+          if (!isGraduated) return true;
+          // 과거 연도를 볼 때는 해당 연도 반 배정 DB에 기록이 있는 졸업생만 포함
+          return Number(selectedScheduleYear) < Number(currentYearStr) && !!yearAssignMap[m.name];
+        })
+        .map(m => {
+          const assign = yearAssignMap[m.name];
+          if (!assign) return m;
+          return {
+            ...m,
+            grade: assign.grade || m.grade,
+            className: assign.className || m.className,
+            memo: assign.memo || m.memo
+          };
+        });
 
       // 1. 연도 / 일정 드롭다운 갱신
       const yearSelect = document.getElementById('scheduleYearSelect');
